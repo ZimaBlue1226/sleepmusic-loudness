@@ -46,7 +46,8 @@ def probe(path: Path):
     output = run([
         ffprobe,
         "-v", "error",
-        "-show_entries", "format=duration,size,bit_rate:stream=codec_name,sample_rate,channels,bits_per_sample",
+        "-select_streams", "a:0",
+        "-show_entries", "format=duration,size,bit_rate:stream=codec_name,sample_rate,channels,bits_per_sample,bit_rate",
         "-of", "json",
         str(path),
     ])
@@ -73,7 +74,7 @@ def output_name(path: Path, timestamp: str | None = None):
     else:
         title = strip_timestamp(path.stem)
     stamp = timestamp or datetime.now().strftime("%Y%m%d%H%M")
-    return path.with_name(f"{title}-{stamp}.wav")
+    return path.with_name(f"{title}-{stamp}.mp3")
 
 
 def format_num(value: float):
@@ -95,15 +96,24 @@ def format_duration(seconds: float):
 def render(path: Path, i: float, tp: float, lra: float, sample_rate: int, output: Path | None, timestamp: str | None, overwrite: bool):
     ffmpeg = find_exe("ffmpeg.exe")
     out = output or output_name(path, timestamp)
+    if out.resolve() == path.resolve():
+        raise SystemExit("Choose a different output path to preserve the source.")
     if out.exists() and not overwrite:
         raise SystemExit(f"Output already exists: {out}. Use --output or --overwrite.")
+    encoder_args = []
+    if out.suffix.lower() == ".mp3":
+        if probe(path)["streams"][0]["channels"] > 2:
+            raise SystemExit("MP3 supports mono or stereo. Use a WAV output to preserve these channels.")
+        encoder_args = ["-c:a", "libmp3lame", "-b:a", "192k"]
     run([
         ffmpeg,
         "-hide_banner",
         "-y" if overwrite else "-n",
         "-i", str(path),
+        "-map", "0:a:0",
         "-af", f"loudnorm=I={i}:TP={tp}:LRA={lra}:print_format=summary",
         "-ar", str(sample_rate),
+        *encoder_args,
         str(out),
     ])
     return out
@@ -116,12 +126,17 @@ def print_report(path: Path, info, loud, target: str):
     channels = stream.get("channels")
     channel_text = "Stereo" if str(channels) == "2" else str(channels)
     bits = stream.get("bits_per_sample")
+    codec = stream.get("codec_name", "unknown")
+    bitrate = int(stream.get("bit_rate") or 0)
+    bitrate_text = f"{bitrate / 1000:g} kbps" if bitrate else "未知"
     print(f"file: {path}")
     print(f"duration: {duration / 60:.2f} min")
     print(f"codec: {stream.get('codec_name')}")
     print(f"sample_rate: {stream.get('sample_rate')}")
     print(f"channels: {stream.get('channels')}")
-    print(f"bits_per_sample: {stream.get('bits_per_sample')}")
+    if codec.startswith("pcm_"):
+        print(f"bits_per_sample: {bits}")
+    print(f"bit_rate: {bitrate_text}")
     print(f"input_i: {loud['input_i']} LUFS")
     print(f"input_tp: {loud['input_tp']} dBTP")
     print(f"input_lra: {loud['input_lra']} LU")
@@ -141,7 +156,10 @@ def print_report(path: Path, info, loud, target: str):
     print(f"响度门限：{loud['input_thresh']} LUFS")
     print(f"采样率：{stream.get('sample_rate')} Hz")
     print(f"声道：{channel_text}")
-    print(f"位深：{bits}-bit PCM" if bits else "位深：")
+    print(f"编码：{codec}")
+    print(f"码率：{bitrate_text}")
+    if codec.startswith("pcm_") and bits:
+        print(f"位深：{bits}-bit PCM")
     print(f"时长：{format_duration(duration)}")
     print("```")
 

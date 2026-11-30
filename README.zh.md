@@ -16,7 +16,7 @@
 |---|---|---|
 | `README.md` / `README.zh.md` | **人** | 安装、用法、自定义说明。Agent 运行时不读它们。 |
 | `SKILL.md` | **Agent** | Skill 的执行指令与触发元数据。 |
-| `scripts/sleepmusic_loudness.py` | **Agent 可执行辅助脚本** | 测响度、生成试听版、保留 44.1 kHz 输出，并打印可填表检查信息。 |
+| `scripts/sleepmusic_loudness.py` | **Agent 可执行辅助脚本** | 测响度、生成试听版、默认导出 44.1 kHz、192 kbps 固定码率 MP3，保留原单声道或立体声，并打印可填表检查信息。 |
 | `agents/openai.yaml` | **Codex UI 元数据** | 展示名称、简短描述和默认提示。 |
 
 > 一句话：**README 给人看，`SKILL.md` 给 agent 看**；Python 脚本是 agent 用来稳定执行 FFmpeg 流程的确定性辅助工具。
@@ -41,7 +41,9 @@ LRA 动态范围：
 响度门限：
 采样率：
 声道：
-位深：
+编码：
+码率：
+位深（仅 PCM）：
 时长：
 ```
 
@@ -129,13 +131,13 @@ python scripts/sleepmusic_loudness.py render "E:\path\to\audio.wav" --i -22 --tp
 生成命名规则：
 
 ```text
-音乐名-YYYYMMDDHHMM.wav
+音乐名-YYYYMMDDHHMM.mp3
 ```
 
 音乐名默认取父级目录名，符合 VelaSleep 当前结构：
 
 ```text
-audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.wav
+audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.mp3
 ```
 
 ---

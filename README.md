@@ -16,7 +16,7 @@ This package mixes **human-facing docs** and **agent-facing instructions**. Don'
 |---|---|---|
 | `README.md` / `README.zh.md` | **Humans** | Install, usage, and customization notes. The agent does not read these at runtime. |
 | `SKILL.md` | **Agent** | The skill's execution instructions and trigger metadata. |
-| `scripts/sleepmusic_loudness.py` | **Agent-executable helper** | Measures loudness, renders audition versions, preserves 44.1 kHz output, and prints table-ready check fields. |
+| `scripts/sleepmusic_loudness.py` | **Agent-executable helper** | Measures loudness, renders audition versions, exports 44.1 kHz MP3 at 192 kbps CBR with the source mono or stereo channel count, and prints table-ready check fields. |
 | `agents/openai.yaml` | **Codex UI metadata** | Display name, short description, and default prompt. |
 
 > In one line: **README is for humans, `SKILL.md` is for the agent.** The Python script is the deterministic helper used by the agent.
@@ -41,7 +41,9 @@ LRA 动态范围：
 响度门限：
 采样率：
 声道：
-位深：
+编码：
+码率：
+位深（仅 PCM）：
 时长：
 ```
 
@@ -129,13 +131,13 @@ python scripts/sleepmusic_loudness.py render "E:\path\to\audio.wav" --i -22 --tp
 The render command writes a new file next to the source, named:
 
 ```text
-Music Title-YYYYMMDDHHMM.wav
+Music Title-YYYYMMDDHHMM.mp3
 ```
 
 The music title is inferred from the parent directory, matching VelaSleep's structure:
 
 ```text
-audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.wav
+audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.mp3
 ```
 
 ---

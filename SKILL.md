@@ -28,7 +28,7 @@ If the user says it still feels loud or too present, try `I=-22` or `I=-23` befo
    - `input_i`: integrated loudness in LUFS.
    - `input_tp`: true peak in dBTP.
    - `input_lra`: loudness range in LU.
-   - duration, format, sample rate, channels, bit depth when relevant.
+   - duration, format, sample rate, channels, codec, stream bitrate, and PCM bit depth when applicable.
 5. Judge risk before rendering:
    - Low risk: complete full-mix sleepmusic, integrated loudness below about `-35 LUFS`, true peak below about `-10 dBTP`, and LRA roughly `6-14 LU`. If the user explicitly asked to process/optimize, continue automatically.
    - Medium risk: integrated loudness already near target (`-25` to `-20 LUFS`), LRA above `15 LU`, true peak above `-4 dBTP`, long quiet intro/outro, or unclear whether dynamic loudnorm is appropriate. Stop after measurement, explain the risk, propose the processing mode, and wait for user confirmation.
@@ -37,8 +37,8 @@ If the user says it still feels loud or too present, try `I=-22` or `I=-23` befo
    - Use dynamic `loudnorm` for clearly quiet full-mix sleepmusic.
    - Use linear gain (`volume=XdB`) when the file is already close to target and only needs a small overall lift.
    - Do not default to finished-track loudnorm for stems or sound effects.
-7. Preserve source files. Write new files using `Music Title-YYYYMMDDHHMM.wav`.
-8. Explicitly preserve `44100 Hz` output with `-ar 44100` unless the user asks otherwise.
+7. Preserve source files. Write new files using `Music Title-YYYYMMDDHHMM.mp3`.
+8. Default to 44.1 kHz, 192 kbps CBR MP3 with the source mono or stereo channel count. Use `--output <name>.wav` for an explicitly requested WAV.
 9. After every measure or render task, finish with a code-block "检查信息" block in the exact field format below.
 
 ## Risk Examples
@@ -69,7 +69,7 @@ ffmpeg -hide_banner -i "input.wav" -af loudnorm=I=-20:TP=-2:LRA=11:print_format=
 Manual audition render:
 
 ```powershell
-ffmpeg -hide_banner -y -i "input.wav" -af loudnorm=I=-20:TP=-2:LRA=11:print_format=summary -ar 44100 "Music Title-YYYYMMDDHHMM.wav"
+ffmpeg -hide_banner -y -i "input.wav" -af loudnorm=I=-20:TP=-2:LRA=11:print_format=summary -ar 44100 -c:a libmp3lame -b:a 192k "Music Title-YYYYMMDDHHMM.mp3"
 ```
 
 ## Completion Output
@@ -85,7 +85,9 @@ LRA：
 响度门限：
 采样率：
 声道：
-位深：
+编码：
+码率：
+位深（仅 PCM）：
 时长：
 ```
 
@@ -98,29 +100,29 @@ Use the music directory name as the title when the file lives under `audio_gener
 Examples:
 
 ```text
-audio_generation/sleepmusic/lofi/Valley in Silver/Valley in Silver-202606031452.wav
-audio_generation/sleepmusic/ambient/Example Title/Example Title-YYYYMMDDHHMM.wav
+audio_generation/sleepmusic/lofi/Valley in Silver/Valley in Silver-202606031452.mp3
+audio_generation/sleepmusic/ambient/Example Title/Example Title-YYYYMMDDHHMM.mp3
 ```
 
 For newly generated loudness-adjusted audio, update the timestamp instead of appending processing details:
 
 ```text
-Spring Before Sunrise-202606031722.wav
-Valley in Silver-202606031720.wav
+Spring Before Sunrise-202606031722.mp3
+Valley in Silver-202606031720.mp3
 ```
 
 When the source file lives in a generic staging folder such as `待处理音频/`, do not use the folder name as the music title. Derive the title from the source filename by stripping a trailing date or timestamp such as `-20260618` or `-202606181824`, then append the new `YYYYMMDDHHMM` timestamp:
 
 ```text
 待处理音频/Spring Before Sunrise-20260618.wav
--> 待处理音频/Spring Before Sunrise-YYYYMMDDHHMM.wav
+-> 待处理音频/Spring Before Sunrise-YYYYMMDDHHMM.mp3
 ```
 
 Do not generate names like:
 
 ```text
-*_production.wav
-*_loudnorm_I-20_TP-2_LRA-11_44k.wav
+*_production.mp3
+*_loudnorm_I-20_TP-2_LRA-11_44k.mp3
 ```
 
 ## Current VelaSleep Calibration
