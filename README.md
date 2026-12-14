@@ -28,7 +28,7 @@ This package mixes **human-facing docs** and **agent-facing instructions**. Don'
 The skill supports two operations:
 
 1. **Measure** a sleepmusic audio file and report LUFS / true peak / LRA / sample format.
-2. **Render** a quiet loudness-adjusted audition version using FFmpeg `loudnorm`, preserving source files and using VelaSleep naming rules.
+2. **Render** a quiet loudness-adjusted audition version using FFmpeg `loudnorm` or linear gain, preserving source files and using VelaSleep naming rules.
 
 It always finishes with table-ready fields:
 
@@ -122,10 +122,12 @@ Measure:
 python scripts/sleepmusic_loudness.py measure "E:\path\to\audio.wav"
 ```
 
-Render a conservative sleep-bed audition:
+For a verified complete mix, use `--kind mix`. Use `--kind stem` for isolated effects. Add `--quiet-edges` for long quiet intros or endings. Only low-risk mixes with a processing request continue automatically. Use `--confirmed` for an approved measured plan. For example, `render input.wav --gain-db 1.5 --tp -2 --confirmed` applies linear gain. Choose a new `--output` if a name is taken.
+
+Render a conservative sleep-bed audition for a verified low-risk mix.
 
 ```powershell
-python scripts/sleepmusic_loudness.py render "E:\path\to\audio.wav" --i -22 --tp -2 --lra 11
+python scripts/sleepmusic_loudness.py render "E:\path\to\audio.wav" --kind mix --i -22 --tp -2 --lra 11
 ```
 
 The render command writes a new file next to the source, named:
@@ -134,7 +136,7 @@ The render command writes a new file next to the source, named:
 Music Title-YYYYMMDDHHMM.mp3
 ```
 
-The music title is inferred from the parent directory, matching VelaSleep's structure:
+Use the source filename without its trailing date or timestamp in staging folders. Only the following layout uses the parent directory as the music title.
 
 ```text
 audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.mp3
@@ -146,4 +148,4 @@ audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.mp3
 
 Edit `SKILL.md` to change workflow policy, target loudness guidance, or completion reporting fields.
 
-Edit `scripts/sleepmusic_loudness.py` only when the FFmpeg command behavior, file naming logic, or printed check fields need to change. After editing any file, re-push the repo so installs stay in sync.
+Edit `scripts/sleepmusic_loudness.py` only when the FFmpeg command behavior, file naming logic, or printed check fields need to change. Verify the installed files after an authorized release.

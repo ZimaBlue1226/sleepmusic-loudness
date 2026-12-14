@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 import argparse
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -67,19 +68,29 @@ def measure(path: Path, i: float, tp: float, lra: float):
     return parse_loudnorm(output)
 
 
+def assess_risk(loud, kind="unknown", *, quiet_edges=False):
+    """Only a known, clearly quiet full mix qualifies for unattended processing."""
+    try:
+        i, tp, lra = (float(loud[k]) for k in ("input_i", "input_tp", "input_lra"))
+    except (KeyError, ValueError, TypeError):
+        return "high"
+    if not all(math.isfinite(x) for x in (i, tp, lra)):
+        return "high"
+    if kind == "stem" or i <= -50 or lra < 2:
+        return "high"
+    if kind == "mix" and not quiet_edges and i < -35 and tp < -10 and 6 <= lra <= 14:
+        return "low"
+    return "medium"
+
+
 def output_name(path: Path, timestamp: str | None = None):
-    generic_dirs = {"待处理音频", "pending-audio", "pending_audio", "output", "outputs", "tmp", "temp"}
-    if path.parent.name and path.parent.name not in generic_dirs:
+    parts = path.parent.parts
+    if len(parts) >= 4 and tuple(p.lower() for p in parts[-4:-2]) == ("audio_generation", "sleepmusic"):
         title = path.parent.name
     else:
         title = strip_timestamp(path.stem)
     stamp = timestamp or datetime.now().strftime("%Y%m%d%H%M")
     return path.with_name(f"{title}-{stamp}.mp3")
-
-
-def format_num(value: float):
-    text = f"{value:g}"
-    return text.replace("-", "-").replace(".", "p")
 
 
 def strip_timestamp(stem: str):
@@ -93,13 +104,34 @@ def format_duration(seconds: float):
     return f"{minutes}:{secs:02d}"
 
 
-def render(path: Path, i: float, tp: float, lra: float, sample_rate: int, output: Path | None, timestamp: str | None, overwrite: bool):
-    ffmpeg = find_exe("ffmpeg.exe")
+def render(path: Path, i: float, tp: float, lra: float, sample_rate: int,
+           output: Path | None, timestamp: str | None, overwrite: bool, *,
+           kind="unknown", confirmed=False, gain_db=None, quiet_edges=False):
     out = output or output_name(path, timestamp)
-    if out.resolve() == path.resolve():
+    if out.resolve() == path.resolve() or (out.exists() and out.samefile(path)):
         raise SystemExit("Choose a different output path to preserve the source.")
+    if out.is_symlink() or (overwrite and output is None):
+        raise SystemExit("Overwrite requires an explicit, non-linked --output path.")
     if out.exists() and not overwrite:
-        raise SystemExit(f"Output already exists: {out}. Use --output or --overwrite.")
+        raise SystemExit(f"Output already exists: {out}. Choose a new --output.")
+    if gain_db is not None and not math.isfinite(gain_db):
+        raise SystemExit("--gain-db must be finite.")
+    if not math.isfinite(tp) or not -9 <= tp <= 0:
+        raise SystemExit("--tp must be between -9 and 0 dBTP.")
+    if gain_db is not None or not confirmed:
+        source = measure(path, i, tp, lra)
+        risk = assess_risk(source, kind, quiet_edges=quiet_edges)
+        if not confirmed and (risk != "low" or gain_db is not None):
+            print_report(path, probe(path), source, "仅测量")
+            raise SystemExit(f"Risk: {risk}. No output written. Confirm the measured plan before --confirmed.")
+    if gain_db is None:
+        audio_filter = f"loudnorm=I={i}:TP={tp}:LRA={lra}:print_format=summary"
+    else:
+        peak = float(source["input_tp"]) + gain_db
+        if not math.isfinite(peak) or peak > tp:
+            raise SystemExit(f"Predicted peak {peak:.2f} dBTP exceeds the limit or is unavailable. Check gain.")
+        audio_filter = f"volume={gain_db}dB"
+    ffmpeg = find_exe("ffmpeg.exe")
     encoder_args = []
     if out.suffix.lower() == ".mp3":
         if probe(path)["streams"][0]["channels"] > 2:
@@ -111,7 +143,7 @@ def render(path: Path, i: float, tp: float, lra: float, sample_rate: int, output
         "-y" if overwrite else "-n",
         "-i", str(path),
         "-map", "0:a:0",
-        "-af", f"loudnorm=I={i}:TP={tp}:LRA={lra}:print_format=summary",
+        "-af", audio_filter,
         "-ar", str(sample_rate),
         *encoder_args,
         str(out),
@@ -119,7 +151,7 @@ def render(path: Path, i: float, tp: float, lra: float, sample_rate: int, output
     return out
 
 
-def print_report(path: Path, info, loud, target: str):
+def print_report(path: Path, info, loud, target: str, *, predictions=True):
     fmt = info.get("format", {})
     stream = (info.get("streams") or [{}])[0]
     duration = float(fmt.get("duration", 0) or 0)
@@ -141,10 +173,11 @@ def print_report(path: Path, info, loud, target: str):
     print(f"input_tp: {loud['input_tp']} dBTP")
     print(f"input_lra: {loud['input_lra']} LU")
     print(f"input_thresh: {loud['input_thresh']} LUFS")
-    print(f"predicted_output_i: {loud.get('output_i')} LUFS")
-    print(f"predicted_output_tp: {loud.get('output_tp')} dBTP")
-    print(f"predicted_output_lra: {loud.get('output_lra')} LU")
-    print(f"target_offset: {loud.get('target_offset')} LU")
+    if predictions:
+        print(f"predicted_output_i: {loud.get('output_i')} LUFS")
+        print(f"predicted_output_tp: {loud.get('output_tp')} dBTP")
+        print(f"predicted_output_lra: {loud.get('output_lra')} LU")
+        print(f"target_offset: {loud.get('target_offset')} LU")
     print()
     print("检查信息")
     print("```text")
@@ -176,29 +209,50 @@ def main():
 
     render_p = sub.add_parser("render")
     render_p.add_argument("file")
-    render_p.add_argument("--i", type=float, default=-20)
+    render_p.add_argument("--i", type=float)
     render_p.add_argument("--tp", type=float, default=-2)
-    render_p.add_argument("--lra", type=float, default=11)
+    render_p.add_argument("--lra", type=float)
     render_p.add_argument("--sample-rate", type=int, default=44100)
     render_p.add_argument("--output")
     render_p.add_argument("--timestamp", help="Override output timestamp in YYYYMMDDHHMM format.")
-    render_p.add_argument("--overwrite", action="store_true")
+    render_p.add_argument("--overwrite", action="store_true", help="Replace a specifically approved --output.")
+    render_p.add_argument("--gain-db", type=float, help="Linear gain instead of dynamic loudnorm.")
+    render_p.add_argument("--confirmed", action="store_true", help="User approved this measured processing plan.")
+    for cmd in (measure_p, render_p):
+        cmd.add_argument("--kind", choices=("mix", "stem", "unknown"), default="unknown",
+                         help="Use mix only for a verified complete music track.")
+        cmd.add_argument("--quiet-edges", action="store_true", help="Known long quiet intro or outro.")
 
     args = parser.parse_args()
-    path = Path(args.file)
-    if not path.exists():
+    path = Path(args.file).absolute()
+    if not path.is_file():
         raise SystemExit(f"File not found: {path}")
 
     if args.command == "measure":
         target = f"I={args.i:g}, TP={args.tp:g}, LRA={args.lra:g}"
-        print_report(path, probe(path), measure(path, args.i, args.tp, args.lra), target)
-    elif args.command == "render":
-        if args.timestamp and not re.fullmatch(r"\d{12}", args.timestamp):
-            raise SystemExit("--timestamp must use YYYYMMDDHHMM format.")
-        out = render(path, args.i, args.tp, args.lra, args.sample_rate, Path(args.output) if args.output else None, args.timestamp, args.overwrite)
-        print(f"created: {out}")
-        target = f"I={args.i:g}, TP={args.tp:g}, LRA={args.lra:g}, -ar {args.sample_rate}"
-        print_report(out, probe(out), measure(out, args.i, args.tp, args.lra), target)
+        loud = measure(path, args.i, args.tp, args.lra)
+        print("risk:", assess_risk(loud, args.kind, quiet_edges=args.quiet_edges))
+        print_report(path, probe(path), loud, target)
+        return
+
+    if args.timestamp and not re.fullmatch(r"\d{12}", args.timestamp):
+        parser.error("--timestamp must use YYYYMMDDHHMM format.")
+    if args.gain_db is not None and (args.i is not None or args.lra is not None):
+        parser.error("Use --gain-db alone or with a --tp ceiling. --i and --lra apply to loudnorm.")
+    i = args.i if args.i is not None else -20
+    lra = args.lra if args.lra is not None else 11
+    out = render(path, i, args.tp, lra, args.sample_rate, Path(args.output).absolute() if args.output else None,
+                 args.timestamp, args.overwrite, kind=args.kind, confirmed=args.confirmed,
+                 gain_db=args.gain_db, quiet_edges=args.quiet_edges)
+    print(f"created: {out}")
+    loud = measure(out, i, args.tp, lra)
+    if args.gain_db is None:
+        target = f"I={i:g}, TP={args.tp:g}, LRA={lra:g}, -ar {args.sample_rate}"
+    else:
+        target = f"线性增益 {args.gain_db:+g} dB, TP ≤ {args.tp:g} dBTP, -ar {args.sample_rate}"
+    print_report(out, probe(out), loud, target, predictions=False)
+    if float(loud["input_tp"]) > args.tp:
+        print("Warning: measured output exceeds the requested true peak. Review before delivery.", file=sys.stderr)
 
 
 if __name__ == "__main__":

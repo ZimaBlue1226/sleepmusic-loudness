@@ -28,7 +28,7 @@
 这个 skill 支持两类操作：
 
 1. **测量** sleepmusic 音频文件，输出 LUFS / true peak / LRA / 采样格式等信息。
-2. **生成** 安静的响度调整试听版，使用 FFmpeg `loudnorm`，不覆盖源文件，并遵守 VelaSleep 命名规则。
+2. **生成** 安静的响度调整试听版，使用 FFmpeg `loudnorm` 或线性增益，不覆盖源文件，并遵守 VelaSleep 命名规则。
 
 每次完成后都会输出可直接填入表格的字段：
 
@@ -122,10 +122,12 @@ npx skills add https://github.com/ZimaBlue1226/sleepmusic-loudness
 python scripts/sleepmusic_loudness.py measure "E:\path\to\audio.wav"
 ```
 
-生成更保守的睡眠铺底试听版：
+完整混音用 `--kind mix`，独立音效用 `--kind stem`。长静音前后奏加 `--quiet-edges`。仅测量时不生成试听稿。用户要求处理且确认是低风险混音时可自动继续。其他情况按实测方案获准后加 `--confirmed`。例如 `render input.wav --gain-db 1.5 --tp -2 --confirmed` 使用线性增益。重名时另指定空闲的 `--output` 路径。
+
+下面的示例为低风险完整混音生成更安静的试听版。
 
 ```powershell
-python scripts/sleepmusic_loudness.py render "E:\path\to\audio.wav" --i -22 --tp -2 --lra 11
+python scripts/sleepmusic_loudness.py render "E:\path\to\audio.wav" --kind mix --i -22 --tp -2 --lra 11
 ```
 
 生成命名规则：
@@ -134,7 +136,7 @@ python scripts/sleepmusic_loudness.py render "E:\path\to\audio.wav" --i -22 --tp
 音乐名-YYYYMMDDHHMM.mp3
 ```
 
-音乐名默认取父级目录名，符合 VelaSleep 当前结构：
+一般使用源文件名去掉末尾日期或时间戳。仅以下曲目专属目录取父级目录名。
 
 ```text
 audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.mp3
@@ -146,4 +148,4 @@ audio_generation/sleepmusic/<style>/<Music Title>/<Music Title>-YYYYMMDDHHMM.mp3
 
 修改工作流口径、响度目标建议或收尾检查字段时，编辑 `SKILL.md`。
 
-只有当 FFmpeg 命令行为、文件命名逻辑或检查字段打印格式需要改变时，才编辑 `scripts/sleepmusic_loudness.py`。改完任何文件后记得重新 push 仓库，保持安装同步。
+只有当 FFmpeg 命令行为、文件命名逻辑或检查字段打印格式需要改变时，才编辑 `scripts/sleepmusic_loudness.py`。经授权发布后核对安装版。

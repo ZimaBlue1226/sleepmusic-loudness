@@ -1,6 +1,6 @@
 ---
 name: sleepmusic-loudness
-description: Measure, judge, and adjust long-form VelaSleep Sleep Music loudness with FFmpeg. Use when Codex needs to analyze WAV/AAC/MP3 sleep-background music across any sleepmusic style such as lofi, ambient, piano, or nature-pad; report LUFS / true peak / LRA; create quiet loudnorm audition versions; preserve 44.1 kHz output; or decide sleep-safe loudness targets.
+description: Measure long-form Sleep Music loudness, judge risk and create requested FFmpeg auditions using loudnorm or linear gain. For sleep-background music across styles. Use the separate SleepCast workflow for spoken narration.
 ---
 
 # Sleep Music Loudness
@@ -21,25 +21,15 @@ If the user says it still feels loud or too present, try `I=-22` or `I=-23` befo
 
 ## Workflow
 
-1. Read `project_context.md` first if working inside the VelaSleep repo.
-2. Identify the exact audio file. Confirm when several similarly named files exist.
-3. Measure before changing anything.
-4. Report the useful fields:
-   - `input_i`: integrated loudness in LUFS.
-   - `input_tp`: true peak in dBTP.
-   - `input_lra`: loudness range in LU.
-   - duration, format, sample rate, channels, codec, stream bitrate, and PCM bit depth when applicable.
-5. Judge risk before rendering:
-   - Low risk: complete full-mix sleepmusic, integrated loudness below about `-35 LUFS`, true peak below about `-10 dBTP`, and LRA roughly `6-14 LU`. If the user explicitly asked to process/optimize, continue automatically.
-   - Medium risk: integrated loudness already near target (`-25` to `-20 LUFS`), LRA above `15 LU`, true peak above `-4 dBTP`, long quiet intro/outro, or unclear whether dynamic loudnorm is appropriate. Stop after measurement, explain the risk, propose the processing mode, and wait for user confirmation.
-   - High risk: file appears to be a stem/effect/rain/bird/loop file, integrated loudness below about `-50 LUFS`, LRA below about `2 LU`, suspected missing tracks, or user goal is ambiguous. Stop after measurement and wait for user confirmation. Do not auto-render.
-6. Choose processing mode:
-   - Use dynamic `loudnorm` for clearly quiet full-mix sleepmusic.
-   - Use linear gain (`volume=XdB`) when the file is already close to target and only needs a small overall lift.
-   - Do not default to finished-track loudnorm for stems or sound effects.
-7. Preserve source files. Write new files using `Music Title-YYYYMMDDHHMM.mp3`.
-8. Default to 44.1 kHz, 192 kbps CBR MP3 with the source mono or stereo channel count. Use `--output <name>.wav` for an explicitly requested WAV.
-9. After every measure or render task, finish with a code-block "检查信息" block in the exact field format below.
+1. Use the requested source. When a path is unclear, consult the project index and ask only about unresolved ambiguity. A title containing "Rain" does not establish that a track is an effect.
+2. Measure first. Set `--kind mix` only for a known complete track, `--kind stem` for stems, effects or isolated loops, and leave it unknown otherwise. Add `--quiet-edges` for long quiet intros or outros. Report input LUFS, true peak, LRA and media details. A measurement or comparison request ends here.
+3. For a processing request, apply the following rules in order. The script evaluates numeric risk and the supplied flags. The operator checks intent, content and missing tracks.
+   - **High** if the goal is unclear, tracks may be missing, the input is a stem or effect, readings are incomplete or nonfinite, integrated loudness is ≤ −50 LUFS, or LRA is below 2 LU. Resolve uncertainties and get approval for the measured plan. Never treat isolated effects as full mixes by default.
+   - **Low** only for a verified full mix with −50 < LUFS < −35, true peak below −10 dBTP, 6–14 LU LRA, no long quiet edges and a clear case for dynamic processing. Continue automatically only when processing was explicitly requested.
+   - **Medium** otherwise, including files near target, unknown mixes, long quiet edges and uncertain processing modes. Explain the proposed treatment and wait for approval.
+4. Use `loudnorm` for clearly quiet full mixes. For small changes near target, propose `--gain-db X` with the expected true peak. Linear gain preserves the dynamics and has no LRA target. Use `--confirmed` only for a measured plan the user already approved, including linear gain. No repeat confirmation for the same scope.
+5. Preserve the source and prior auditions. Choose a fresh `--output` on a collision. Use `--overwrite` only for an explicitly authorized replacement at a named output path. Default to 44.1 kHz, 192 kbps CBR MP3 with source mono or stereo channels. Use `--output <name>.wav` for a requested WAV.
+6. Measure the rendered file, check the actual peak and finish with the “检查信息” block below. If the encoded peak exceeds the limit, flag it for review.
 
 ## Risk Examples
 
@@ -55,7 +45,9 @@ Prefer the bundled helper script:
 
 ```powershell
 python C:\Users\周润泽\.codex\skills\sleepmusic-loudness\scripts\sleepmusic_loudness.py measure "E:\path\to\file.wav"
-python C:\Users\周润泽\.codex\skills\sleepmusic-loudness\scripts\sleepmusic_loudness.py render "E:\path\to\file.wav" --i -20 --tp -2 --lra 11
+python C:\Users\周润泽\.codex\skills\sleepmusic-loudness\scripts\sleepmusic_loudness.py render "E:\path\to\file.wav" --kind mix --i -20 --tp -2 --lra 11
+# After approval of a measured linear-gain plan
+python C:\Users\周润泽\.codex\skills\sleepmusic-loudness\scripts\sleepmusic_loudness.py render "E:\path\to\file.wav" --gain-db 1.5 --tp -2 --confirmed
 ```
 
 The script looks for `ffmpeg.exe` / `ffprobe.exe` in `PATH` and common local install paths, including `D:\ffmpeg-8.1.1-essentials_build\bin`.
@@ -69,7 +61,7 @@ ffmpeg -hide_banner -i "input.wav" -af loudnorm=I=-20:TP=-2:LRA=11:print_format=
 Manual audition render:
 
 ```powershell
-ffmpeg -hide_banner -y -i "input.wav" -af loudnorm=I=-20:TP=-2:LRA=11:print_format=summary -ar 44100 -c:a libmp3lame -b:a 192k "Music Title-YYYYMMDDHHMM.mp3"
+ffmpeg -hide_banner -n -i "input.wav" -af loudnorm=I=-20:TP=-2:LRA=11:print_format=summary -ar 44100 -c:a libmp3lame -b:a 192k "Music Title-YYYYMMDDHHMM.mp3"
 ```
 
 ## Completion Output
@@ -104,7 +96,7 @@ audio_generation/sleepmusic/lofi/Valley in Silver/Valley in Silver-202606031452.
 audio_generation/sleepmusic/ambient/Example Title/Example Title-YYYYMMDDHHMM.mp3
 ```
 
-For newly generated loudness-adjusted audio, update the timestamp instead of appending processing details:
+Everywhere else derive the title from the filename, including arbitrary task directories. Update the timestamp instead of appending processing details:
 
 ```text
 Spring Before Sunrise-202606031722.mp3
